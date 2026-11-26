@@ -661,6 +661,18 @@ export async function batchUpsertImportedAgents(params: {
   let totalContacts = 0;
   let unassignedDueToFullPool = 0;
 
+  // Track active/doubtful emails already committed in this pool so branch offices sharing an email
+  // never trip idx_agent_contacts_pool_email_unique during a 500-row batch insert.
+  const activeEmailsTakenByOtherAgent = new Map<string, string>();
+  for (const ex of existingPoolAgents) {
+    for (const c of ex.contacts) {
+      const em = normalizeEmail(c.email);
+      if (em && (c.finalStatus === 'Active' || c.finalStatus === 'Doubtful')) {
+        activeEmailsTakenByOtherAgent.set(em, ex.id);
+      }
+    }
+  }
+
   for (let i = 0; i < agents.length; i += CHUNK_SIZE) {
     const chunk = agents.slice(i, i + CHUNK_SIZE);
     const dedupedRowsMap = new Map<string, { payload: Record<string, unknown>; agent: Agent; contacts: AgentContact[] }>();
@@ -758,6 +770,7 @@ export async function batchUpsertImportedAgents(params: {
       await supabase.from('agent_contacts').delete().in('agent_id', upsertedIds);
 
       const contactPayloads: Array<Record<string, unknown>> = [];
+      const seenUniqueInChunk = new Set<string>();
       for (const item of items) {
         const agentId = idByCode.get(String(item.payload.code).toLowerCase());
         if (!agentId) continue;
@@ -779,6 +792,20 @@ export async function batchUpsertImportedAgents(params: {
         contactsToWrite.forEach((c, idx) => {
           const em = normalizeEmail(c.email);
           const isDeliverable = c.finalStatus === 'Active' && Boolean(em);
+          const isUniqueChecked =
+            Boolean(em) && (c.finalStatus === 'Active' || c.finalStatus === 'Doubtful');
+
+          // Enforce 1 active/doubtful email per pool (prevents unique index collision when HE & AE branches share an email)
+          if (isUniqueChecked) {
+            if (seenUniqueInChunk.has(em)) return;
+            const ownerAgentId = activeEmailsTakenByOtherAgent.get(em);
+            if (ownerAgentId && ownerAgentId !== agentId) {
+              return;
+            }
+            seenUniqueInChunk.add(em);
+            activeEmailsTakenByOtherAgent.set(em, agentId);
+          }
+
           const srcName = (c.sourceClusterName || '').trim();
 
           let resolvedClusterId: string | null = null;

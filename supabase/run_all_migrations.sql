@@ -280,30 +280,30 @@ CREATE INDEX IF NOT EXISTS idx_activity_log_at
 -- maintains EMD audit history, and provides free-space cluster lookup RPC.
 -- ============================================================================
 
--- 1. Automatically maintain updated_at, updated_by, created_by
+-- 1. Automatically maintain updated_at, updated_by, created_by (table-safe, never references missing columns)
 CREATE OR REPLACE FUNCTION public.trg_set_audit_fields()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    IF to_jsonb(NEW) ? 'created_by' AND NEW.created_by IS NULL THEN
-      NEW.created_by := auth.uid();
-    END IF;
-    IF to_jsonb(NEW) ? 'updated_by' AND NEW.updated_by IS NULL THEN
-      NEW.updated_by := auth.uid();
-    END IF;
-    IF to_jsonb(NEW) ? 'updated_at' THEN
+  IF TG_TABLE_NAME = 'emds' THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.created_by IS NULL THEN
+        NEW.created_by := auth.uid();
+      END IF;
+      IF NEW.updated_by IS NULL THEN
+        NEW.updated_by := auth.uid();
+      END IF;
       NEW.updated_at := now();
-    END IF;
-  ELSIF TG_OP = 'UPDATE' THEN
-    IF to_jsonb(NEW) ? 'updated_at' THEN
+    ELSIF TG_OP = 'UPDATE' THEN
       NEW.updated_at := now();
-    END IF;
-    IF to_jsonb(NEW) ? 'updated_by' THEN
       NEW.updated_by := COALESCE(auth.uid(), NEW.updated_by);
     END IF;
+  ELSE
+    -- agents, app_settings (tables with updated_at + updated_by only)
+    NEW.updated_at := now();
+    NEW.updated_by := COALESCE(auth.uid(), NEW.updated_by);
   END IF;
   RETURN NEW;
 END;
@@ -1980,4 +1980,38 @@ BEGIN
     BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.airlines; EXCEPTION WHEN duplicate_object THEN NULL; END;
   END IF;
 END $$;
+
+
+-- >>> FILE: 0008_fix_audit_trigger.sql <<<
+-- ============================================================================
+-- AeroDesk CRM â€” Migration 0008: Fix trg_set_audit_fields for public.agents
+-- Fixes PL/pgSQL error: `record "new" has no field "created_by"` on agent INSERT
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.trg_set_audit_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'emds' THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.created_by IS NULL THEN
+        NEW.created_by := auth.uid();
+      END IF;
+      IF NEW.updated_by IS NULL THEN
+        NEW.updated_by := auth.uid();
+      END IF;
+      NEW.updated_at := now();
+    ELSIF TG_OP = 'UPDATE' THEN
+      NEW.updated_at := now();
+      NEW.updated_by := COALESCE(auth.uid(), NEW.updated_by);
+    END IF;
+  ELSE
+    NEW.updated_at := now();
+    NEW.updated_by := COALESCE(auth.uid(), NEW.updated_by);
+  END IF;
+  RETURN NEW;
+END;
+$$;
 

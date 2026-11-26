@@ -413,14 +413,23 @@ export function ImportExportPage({
         res.unassignedDueToFullPool > 0
           ? `${res.unassignedDueToFullPool} new emails unassigned (pool full — create next cluster)`
           : '',
+        res.errors.length > 0 ? `Error: ${res.errors[0]}` : '',
       ].filter(Boolean);
 
       toast({
-        title: `Imported ${res.upserted.toLocaleString()} ${LIST_LABELS[importList]} records`,
+        title:
+          res.upserted === 0 && res.errors.length > 0
+            ? `Import failed (0 ${LIST_LABELS[importList]} records committed)`
+            : `Imported ${res.upserted.toLocaleString()} ${LIST_LABELS[importList]} records`,
         description: notes.join(' · '),
-        variant: res.unassignedDueToFullPool > 0 || res.errors.length > 0 ? 'warning' : 'success',
+        variant:
+          res.upserted === 0 && res.errors.length > 0
+            ? 'error'
+            : res.unassignedDueToFullPool > 0 || res.errors.length > 0
+              ? 'warning'
+              : 'success',
       });
-      resetUpload();
+      if (res.upserted > 0) resetUpload();
     } catch (err) {
       toast({
         title: 'Import failed',
