@@ -21,6 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_post_batches_date_active_order
 
 -- 2. Update public.cluster_overview so each cluster shows exact "X of N applicable posts sent"
 --    and turns complete ('Sent') ONLY when EVERY non-cancelled applicable post today is Sent!
+DROP VIEW IF EXISTS public.cluster_overview;
 CREATE OR REPLACE VIEW public.cluster_overview
 WITH (security_invoker = true) AS
 WITH contact_agg AS (

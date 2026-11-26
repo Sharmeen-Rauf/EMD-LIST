@@ -349,7 +349,22 @@ LEFT JOIN public.clusters c ON c.id = pd.cluster_id
 GROUP BY a.id, a.name, a.code, a.brand_color, a.logo_url
 ORDER BY posts_30d DESC, a.name ASC;
 
--- 8. Enable Supabase Realtime on airlines
+-- 8. Explicit view privileges (authenticated read only, anon zero access)
+REVOKE ALL ON TABLE public.cluster_overview FROM anon;
+REVOKE ALL ON TABLE public.post_cluster_matrix FROM anon;
+REVOKE ALL ON TABLE public.v_daily_delivery_stats_30d FROM anon;
+REVOKE ALL ON TABLE public.v_staff_delivery_performance FROM anon;
+REVOKE ALL ON TABLE public.v_deliveries_per_hour_today FROM anon;
+REVOKE ALL ON TABLE public.v_airline_analytics FROM anon;
+
+GRANT SELECT ON TABLE public.cluster_overview TO authenticated;
+GRANT SELECT ON TABLE public.post_cluster_matrix TO authenticated;
+GRANT SELECT ON TABLE public.v_daily_delivery_stats_30d TO authenticated;
+GRANT SELECT ON TABLE public.v_staff_delivery_performance TO authenticated;
+GRANT SELECT ON TABLE public.v_deliveries_per_hour_today TO authenticated;
+GRANT SELECT ON TABLE public.v_airline_analytics TO authenticated;
+
+-- 9. Enable Supabase Realtime on airlines
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
